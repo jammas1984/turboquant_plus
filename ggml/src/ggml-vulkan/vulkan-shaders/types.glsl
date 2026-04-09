@@ -1782,3 +1782,73 @@ float e8m0_to_fp32(uint8_t x) {
 #endif
 
 #endif // !defined(GGML_TYPES_COMP)
+
+// TurboQuant types
+#ifndef QK_TURBO3
+#define QK_TURBO3 128
+#endif
+#ifndef QK_TURBO4
+#define QK_TURBO4 128
+#endif
+#ifndef QK_TQ3_0
+#define QK_TQ3_0 32
+#endif
+#ifndef QK_TQ4_1S
+#define QK_TQ4_1S 32
+#endif
+
+#ifndef BLOCK_TURBO_STRUCTS_DEFINED
+#define BLOCK_TURBO_STRUCTS_DEFINED
+struct block_turbo3_0
+{
+    uint16_t norm;                    // 2 bytes: vector L2 norm (for rescaling)
+    uint8_t  qs[QK_TURBO3 / 4];     // 8 bytes: lower 2-bit indices (4 per byte)
+    uint8_t  signs[QK_TURBO3 / 8];  // 4 bytes: upper 1-bit of 3-bit index (8 per byte)
+}; // 14 bytes total
+
+struct block_turbo4_0_4bit
+{
+    uint16_t norm;                   // 2 bytes
+    uint16_t rnorm;                  // 2 bytes (reserved, unused in 4-bit mode)
+    uint8_t  qs[QK_TURBO4 / 2];    // 64 bytes: 4-bit PolarQuant indices (nibble packed)
+}; // 68 bytes total
+
+struct block_tq3_1s
+{
+    uint16_t d0;                    // 2 bytes: scale for first 16 elements
+    uint16_t d1;                    // 2 bytes: scale for last 16 elements
+    uint8_t  qs[QK_TQ3_0 * 3 / 8]; // 12 bytes: 3-bit indices packed (4 groups of 8 in 3 bytes)
+}; // 16 bytes total
+
+struct block_tq4_1s
+{
+    uint16_t d0;                    // 2 bytes: scale for first 16 elements
+    uint16_t d1;                    // 2 bytes: scale for last 16 elements
+    uint8_t  qs[QK_TQ4_1S / 2];   // 16 bytes: 4-bit indices nibble-packed
+}; // 20 bytes total
+#endif
+
+#if defined(DATA_A_TURBO3_0)
+#define QUANT_K QK_TURBO3
+#define QUANT_R 4  // 32/8 = 4 elements per dequantize4 call for TURBO3_0
+#define A_TYPE block_turbo3_0
+#endif
+
+#if defined(DATA_A_TURBO4_0)
+#define QUANT_K QK_TURBO4
+#define QUANT_R 4  // 128/32 = 4 elements per dequantize4 call for TURBO4_0
+#define A_TYPE block_turbo4_0_4bit
+#endif
+
+#if defined(DATA_A_TQ3_1S)
+#define QUANT_K QK_TQ3_0
+#define QUANT_R 2  // 32/16 = 2 elements per dequantize4 call for TQ3_1S
+#define A_TYPE block_tq3_1s
+#endif
+
+#if defined(DATA_A_TQ4_1S)
+#define QUANT_K QK_TQ4_1S
+#define QUANT_R 2  // 32/16 = 2 elements per dequantize4 call for TQ4_1S
+#define A_TYPE block_tq4_1s
+#endif
+

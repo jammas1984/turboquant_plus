@@ -598,6 +598,443 @@ vec2 dequantize(uint ib, uint iqs, uint a_offset) {
     return vec2(dscale * float(int8_t(((data_a[a_offset + ib].ql[qsi    ] >> (b * 4)) & 0xF) | (((data_a[a_offset + ib].qh[qhi    ] >> qhshift) & 3) << 4)) - 32),
                 dscale * float(int8_t(((data_a[a_offset + ib].ql[qsi + 1] >> (b * 4)) & 0xF) | (((data_a[a_offset + ib].qh[qhi + 1] >> qhshift) & 3) << 4)) - 32));
 }
+
+vec2 get_dm(uint ib, uint a_offset) {
+    return vec2(1, 0);
+}
+#endif
+
+#if defined(DATA_A_TURBO3_0)
+vec2 dequantize(uint ib, uint iqs, uint a_offset) {
+    const float norm = float(data_a[a_offset + ib].norm) * 0.000030517578125f; // divide by 2^15
+
+    // TURBO3_0: 3-bit quantization with sign bit (2 bits + 1 sign bit)
+    const uint idx = iqs % 32; // 32 elements per block section
+
+    const uint byte_idx = idx / 4; // 4 values per byte for lower 2 bits
+    const uint bit_idx = idx % 4;  // which value in the byte
+
+    const uint8_t qs_val = data_a[a_offset + ib].qs[byte_idx];
+    const uint8_t signs_val = data_a[a_offset + ib].signs[byte_idx / 2]; // different indexing for signs
+
+    // Create mapping for TURBO3_0 centroids
+    const float[8] centroids = float[](
+        -0.190685f, -0.117832f, -0.065717f, -0.021460f,
+         0.021460f,  0.065717f,  0.117832f,  0.190685f
+    );
+
+    // Extract proper 3-bit index with sign handling
+    uint low_bits = (qs_val >> (2 * bit_idx)) & 0x3; // Extract 2 bits
+    uint sign_bit = (signs_val >> (bit_idx + 4 * (byte_idx % 2))) & 0x1; // Extract sign bit
+
+    // Combine to form 3-bit value (2 bits + sign bit)
+    uint index = low_bits + (sign_bit << 2);
+    index = min(index, 7u); // Clamp to valid range for 3-bit values (0-7)
+
+    return vec2(centroids[index] * norm, centroids[index] * norm);
+}
+
+vec4 dequantize4(uint ib, uint iqs, uint a_offset) {
+    const float norm = float(data_a[a_offset + ib].norm) * 0.000030517578125f; // divide by 2^15
+
+    // Extract 4 consecutive quantized values
+    const uint base_idx = iqs % 32; // Start position in block
+
+    const float[8] centroids = float[](
+        -0.190685f, -0.117832f, -0.065717f, -0.021460f,
+         0.021460f,  0.065717f,  0.117832f,  0.190685f
+    );
+
+    // Calculate each value separately
+    uint idx0 = base_idx;
+    uint byte_idx0 = idx0 / 4;
+    uint bit_idx0 = idx0 % 4;
+    uint qs_val0 = uint(data_a[a_offset + ib].qs[byte_idx0]);
+    uint signs_val0 = uint(data_a[a_offset + ib].signs[byte_idx0 / 2]);
+    uint low_bits0 = (qs_val0 >> (2 * bit_idx0)) & 0x3;
+    uint sign_bit0 = (signs_val0 >> (bit_idx0 + 4 * (byte_idx0 % 2))) & 0x1;
+    uint index0 = low_bits0 + (sign_bit0 << 2);
+    index0 = min(index0, 7u);
+    float val0 = centroids[index0] * norm;
+
+    uint idx1 = base_idx + 1;
+    uint byte_idx1 = idx1 / 4;
+    uint bit_idx1 = idx1 % 4;
+    uint qs_val1 = uint(data_a[a_offset + ib].qs[byte_idx1]);
+    uint signs_val1 = uint(data_a[a_offset + ib].signs[byte_idx1 / 2]);
+    uint low_bits1 = (qs_val1 >> (2 * bit_idx1)) & 0x3;
+    uint sign_bit1 = (signs_val1 >> (bit_idx1 + 4 * (byte_idx1 % 2))) & 0x1;
+    uint index1 = low_bits1 + (sign_bit1 << 2);
+    index1 = min(index1, 7u);
+    float val1 = centroids[index1] * norm;
+
+    uint idx2 = base_idx + 2;
+    uint byte_idx2 = idx2 / 4;
+    uint bit_idx2 = idx2 % 4;
+    uint qs_val2 = uint(data_a[a_offset + ib].qs[byte_idx2]);
+    uint signs_val2 = uint(data_a[a_offset + ib].signs[byte_idx2 / 2]);
+    uint low_bits2 = (qs_val2 >> (2 * bit_idx2)) & 0x3;
+    uint sign_bit2 = (signs_val2 >> (bit_idx2 + 4 * (byte_idx2 % 2))) & 0x1;
+    uint index2 = low_bits2 + (sign_bit2 << 2);
+    index2 = min(index2, 7u);
+    float val2 = centroids[index2] * norm;
+
+    uint idx3 = base_idx + 3;
+    uint byte_idx3 = idx3 / 4;
+    uint bit_idx3 = idx3 % 4;
+    uint qs_val3 = uint(data_a[a_offset + ib].qs[byte_idx3]);
+    uint signs_val3 = uint(data_a[a_offset + ib].signs[byte_idx3 / 2]);
+    uint low_bits3 = (qs_val3 >> (2 * bit_idx3)) & 0x3;
+    uint sign_bit3 = (signs_val3 >> (bit_idx3 + 4 * (byte_idx3 % 2))) & 0x1;
+    uint index3 = low_bits3 + (sign_bit3 << 2);
+    index3 = min(index3, 7u);
+    float val3 = centroids[index3] * norm;
+
+    return vec4(val0, val1, val2, val3);
+}
+
+vec2 get_dm(uint ib, uint a_offset) {
+    return vec2(1, 0);
+}
+#endif
+
+#if defined(DATA_A_TURBO4_0)
+vec2 dequantize(uint ib, uint iqs, uint a_offset) {
+    const float norm = float(data_a[a_offset + ib].norm) * 0.000030517578125f; // divide by 2^15
+
+    // TURBO4_0: 4-bit quantization with nibble packing
+    const uint idx = iqs % 128; // Assuming elements per block
+
+    // Extract 4-bit index from packed data (nibble packing)
+    const uint byte_idx = idx / 2; // 2 values per byte for 4-bit (nibble packing)
+    const uint nibble_pos = idx % 2; // Which half of the byte (0 = low nibble, 1 = high nibble)
+
+    uint index = 0;
+    if (byte_idx < 64) { // Ensure we don't exceed array bounds (block_turbo4_0_4bit.qs is size 64)
+        uint packed_byte = uint(data_a[a_offset + ib].qs[byte_idx]);
+        index = (nibble_pos == 0) ? (packed_byte & 0xF) : ((packed_byte >> 4) & 0xF);
+    }
+
+    index = min(index, 15u); // Clamp to valid range for 4-bit values (0-15)
+
+    const float[16] centroids = float[](
+        -0.173926f, -0.117195f, -0.089527f, -0.068756f,
+        -0.051262f, -0.035597f, -0.020989f, -0.006938f,
+         0.006938f,  0.020989f,  0.035597f,  0.051262f,
+         0.068756f,  0.089527f,  0.117195f,  0.173926f
+    );
+
+    return vec2(centroids[index] * norm, centroids[index] * norm);
+}
+
+vec4 dequantize4(uint ib, uint iqs, uint a_offset) {
+    const float norm = float(data_a[a_offset + ib].norm) * 0.000030517578125f; // divide by 2^15
+
+    // TURBO4_0: 4-bit quantization with nibble packing - process 4 values at once
+    const uint base_idx = iqs % 128;
+
+    const float[16] centroids = float[](
+        -0.173926f, -0.117195f, -0.089527f, -0.068756f,
+        -0.051262f, -0.035597f, -0.020989f, -0.006938f,
+         0.006938f,  0.020989f,  0.035597f,  0.051262f,
+         0.068756f,  0.089527f,  0.117195f,  0.173926f
+    );
+
+    // Calculate each value separately
+    uint idx0 = base_idx;
+    uint byte_idx0 = idx0 / 2;
+    uint nibble_pos0 = idx0 % 2;
+    uint index0 = 0;
+    if (byte_idx0 < 64) {
+        uint packed_byte0 = uint(data_a[a_offset + ib].qs[byte_idx0]);
+        index0 = (nibble_pos0 == 0) ? (packed_byte0 & 0xF) : ((packed_byte0 >> 4) & 0xF);
+    }
+    index0 = min(index0, 15u);
+    float val0 = centroids[index0] * norm;
+
+    uint idx1 = base_idx + 1;
+    uint byte_idx1 = idx1 / 2;
+    uint nibble_pos1 = idx1 % 2;
+    uint index1 = 0;
+    if (byte_idx1 < 64) {
+        uint packed_byte1 = uint(data_a[a_offset + ib].qs[byte_idx1]);
+        index1 = (nibble_pos1 == 0) ? (packed_byte1 & 0xF) : ((packed_byte1 >> 4) & 0xF);
+    }
+    index1 = min(index1, 15u);
+    float val1 = centroids[index1] * norm;
+
+    uint idx2 = base_idx + 2;
+    uint byte_idx2 = idx2 / 2;
+    uint nibble_pos2 = idx2 % 2;
+    uint index2 = 0;
+    if (byte_idx2 < 64) {
+        uint packed_byte2 = uint(data_a[a_offset + ib].qs[byte_idx2]);
+        index2 = (nibble_pos2 == 0) ? (packed_byte2 & 0xF) : ((packed_byte2 >> 4) & 0xF);
+    }
+    index2 = min(index2, 15u);
+    float val2 = centroids[index2] * norm;
+
+    uint idx3 = base_idx + 3;
+    uint byte_idx3 = idx3 / 2;
+    uint nibble_pos3 = idx3 % 2;
+    uint index3 = 0;
+    if (byte_idx3 < 64) {
+        uint packed_byte3 = uint(data_a[a_offset + ib].qs[byte_idx3]);
+        index3 = (nibble_pos3 == 0) ? (packed_byte3 & 0xF) : ((packed_byte3 >> 4) & 0xF);
+    }
+    index3 = min(index3, 15u);
+    float val3 = centroids[index3] * norm;
+
+    return vec4(val0, val1, val2, val3);
+}
+
+vec2 get_dm(uint ib, uint a_offset) {
+    return vec2(1, 0);
+}
+#endif
+
+#if defined(DATA_A_TQ3_1S)
+vec2 dequantize(uint ib, uint iqs, uint a_offset) {
+    const float d0 = float(data_a[a_offset + ib].d0) * 0.000030517578125f; // divide by 2^15
+    const float d1 = float(data_a[a_offset + ib].d1) * 0.000030517578125f; // divide by 2^15
+
+    // TQ3_1S: 3-bit quantization with WHT rotation and dual scales
+    // Use appropriate scale based on which half of the block this is in
+    float scale = (iqs < 16) ? d0 : d1;
+
+    // Extract 3-bit index from packed data
+    // TQ3_1S stores 32 values in 12 bytes of qs data (3 bits per value, packed)
+    const uint idx = iqs % 32;
+
+    // For 3-bit packing, we need to calculate the exact bit positions
+    const uint bit_pos = idx * 3;  // Each value takes 3 bits
+    const uint byte_idx = bit_pos / 8;  // Which byte contains our bits
+    const uint bit_offset = bit_pos % 8;  // Where in that byte our bits start
+
+    uint index = 0;
+    if (byte_idx < 12) {  // block_tq3_1s.qs is size 12
+        uint current_byte = uint(data_a[a_offset + ib].qs[byte_idx]);
+        uint next_byte = (byte_idx + 1 < 12) ? uint(data_a[a_offset + ib].qs[byte_idx + 1]) : 0;
+
+        // Extract 3-bit value spanning potentially two bytes
+        if (bit_offset <= 5) {
+            // All 3 bits fit in current byte
+            index = (current_byte >> bit_offset) & 0x7;
+        } else {
+            // Bits span across two bytes (2 from current, 1 from next or 1 from current, 2 from next)
+            uint bits_from_current = (current_byte >> bit_offset) & 0xFF;
+            uint bits_from_next = (next_byte & 0xFF) << (8 - bit_offset);
+            index = (bits_from_current | bits_from_next) & 0x7;
+        }
+    }
+
+    index = min(index, 7u); // Clamp to valid range for 3-bit values (0-7)
+
+    const float[8] centroids = float[](
+        -1.996684f, -1.291398f, -0.740341f, -0.247508f,
+         0.230106f,  0.725222f,  1.277503f,  1.988943f
+    );
+
+    return vec2(centroids[index] * scale, centroids[index] * scale);
+}
+
+vec4 dequantize4(uint ib, uint iqs, uint a_offset) {
+    const float d0 = float(data_a[a_offset + ib].d0) * 0.000030517578125f; // divide by 2^15
+    const float d1 = float(data_a[a_offset + ib].d1) * 0.000030517578125f; // divide by 2^15
+
+    const uint base_idx = iqs % 32;
+
+    const float[8] centroids = float[](
+        -1.996684f, -1.291398f, -0.740341f, -0.247508f,
+         0.230106f,  0.725222f,  1.277503f,  1.988943f
+    );
+
+    // Calculate each value separately
+    uint idx0 = base_idx;
+    float scale0 = (idx0 < 16) ? d0 : d1;
+    uint bit_pos0 = idx0 * 3;
+    uint byte_idx0 = bit_pos0 / 8;
+    uint bit_offset0 = bit_pos0 % 8;
+    uint index0 = 0;
+    if (byte_idx0 < 12) {
+        uint current_byte0 = uint(data_a[a_offset + ib].qs[byte_idx0]);
+        uint next_byte0 = (byte_idx0 + 1 < 12) ? uint(data_a[a_offset + ib].qs[byte_idx0 + 1]) : 0;
+        if (bit_offset0 <= 5) {
+            index0 = (current_byte0 >> bit_offset0) & 0x7;
+        } else {
+            uint bits_from_current0 = (current_byte0 >> bit_offset0) & 0xFF;
+            uint bits_from_next0 = (next_byte0 & 0xFF) << (8 - bit_offset0);
+            index0 = (bits_from_current0 | bits_from_next0) & 0x7;
+        }
+    }
+    index0 = min(index0, 7u);
+    float val0 = centroids[index0] * scale0;
+
+    uint idx1 = base_idx + 1;
+    float scale1 = (idx1 < 16) ? d0 : d1;
+    uint bit_pos1 = idx1 * 3;
+    uint byte_idx1 = bit_pos1 / 8;
+    uint bit_offset1 = bit_pos1 % 8;
+    uint index1 = 0;
+    if (byte_idx1 < 12) {
+        uint current_byte1 = uint(data_a[a_offset + ib].qs[byte_idx1]);
+        uint next_byte1 = (byte_idx1 + 1 < 12) ? uint(data_a[a_offset + ib].qs[byte_idx1 + 1]) : 0;
+        if (bit_offset1 <= 5) {
+            index1 = (current_byte1 >> bit_offset1) & 0x7;
+        } else {
+            uint bits_from_current1 = (current_byte1 >> bit_offset1) & 0xFF;
+            uint bits_from_next1 = (next_byte1 & 0xFF) << (8 - bit_offset1);
+            index1 = (bits_from_current1 | bits_from_next1) & 0x7;
+        }
+    }
+    index1 = min(index1, 7u);
+    float val1 = centroids[index1] * scale1;
+
+    uint idx2 = base_idx + 2;
+    float scale2 = (idx2 < 16) ? d0 : d1;
+    uint bit_pos2 = idx2 * 3;
+    uint byte_idx2 = bit_pos2 / 8;
+    uint bit_offset2 = bit_pos2 % 8;
+    uint index2 = 0;
+    if (byte_idx2 < 12) {
+        uint current_byte2 = uint(data_a[a_offset + ib].qs[byte_idx2]);
+        uint next_byte2 = (byte_idx2 + 1 < 12) ? uint(data_a[a_offset + ib].qs[byte_idx2 + 1]) : 0;
+        if (bit_offset2 <= 5) {
+            index2 = (current_byte2 >> bit_offset2) & 0x7;
+        } else {
+            uint bits_from_current2 = (current_byte2 >> bit_offset2) & 0xFF;
+            uint bits_from_next2 = (next_byte2 & 0xFF) << (8 - bit_offset2);
+            index2 = (bits_from_current2 | bits_from_next2) & 0x7;
+        }
+    }
+    index2 = min(index2, 7u);
+    float val2 = centroids[index2] * scale2;
+
+    uint idx3 = base_idx + 3;
+    float scale3 = (idx3 < 16) ? d0 : d1;
+    uint bit_pos3 = idx3 * 3;
+    uint byte_idx3 = bit_pos3 / 8;
+    uint bit_offset3 = bit_pos3 % 8;
+    uint index3 = 0;
+    if (byte_idx3 < 12) {
+        uint current_byte3 = uint(data_a[a_offset + ib].qs[byte_idx3]);
+        uint next_byte3 = (byte_idx3 + 1 < 12) ? uint(data_a[a_offset + ib].qs[byte_idx3 + 1]) : 0;
+        if (bit_offset3 <= 5) {
+            index3 = (current_byte3 >> bit_offset3) & 0x7;
+        } else {
+            uint bits_from_current3 = (current_byte3 >> bit_offset3) & 0xFF;
+            uint bits_from_next3 = (next_byte3 & 0xFF) << (8 - bit_offset3);
+            index3 = (bits_from_current3 | bits_from_next3) & 0x7;
+        }
+    }
+    index3 = min(index3, 7u);
+    float val3 = centroids[index3] * scale3;
+
+    return vec4(val0, val1, val2, val3);
+}
+
+vec2 get_dm(uint ib, uint a_offset) {
+    return vec2(1, 0);
+}
+#endif
+
+#if defined(DATA_A_TQ4_1S)
+vec2 dequantize(uint ib, uint iqs, uint a_offset) {
+    const float d0 = float(data_a[a_offset + ib].d0) * 0.000030517578125f; // divide by 2^15
+    const float d1 = float(data_a[a_offset + ib].d1) * 0.000030517578125f; // divide by 2^15
+
+    // TQ4_1S: 4-bit quantization with WHT rotation and dual scales
+    // Use appropriate scale based on which half of the block this is in
+    float scale = (iqs < 16) ? d0 : d1;
+
+    // Extract 4-bit index from packed data (nibble packing)
+    const uint idx = iqs % 32;
+    const uint byte_idx = idx / 2; // 2 values per byte for 4-bit (nibble packing)
+    const uint nibble_pos = idx % 2; // Which half of the byte (0 = low nibble, 1 = high nibble)
+
+    uint index = 0;
+    if (byte_idx < 16) { // Ensure we don't exceed array bounds (block_tq4_1s.qs is size 16)
+        uint packed_byte = uint(data_a[a_offset + ib].qs[byte_idx]);
+        index = (nibble_pos == 0) ? (packed_byte & 0xF) : ((packed_byte >> 4) & 0xF);
+    }
+
+    index = min(index, 15u); // Clamp to valid range for 4-bit values (0-15)
+
+    const float[16] centroids = float[](
+        -2.732590f, -2.069017f, -1.618046f, -1.256231f,
+        -0.942340f, -0.656759f, -0.388048f, -0.128395f,
+         0.128395f,  0.388048f,  0.656759f,  0.942340f,
+         1.256231f,  1.618046f,  2.069017f,  2.732590f
+    );
+
+    return vec2(centroids[index] * scale, centroids[index] * scale);
+}
+
+vec4 dequantize4(uint ib, uint iqs, uint a_offset) {
+    const float d0 = float(data_a[a_offset + ib].d0) * 0.000030517578125f; // divide by 2^15
+    const float d1 = float(data_a[a_offset + ib].d1) * 0.000030517578125f; // divide by 2^15
+
+    const uint base_idx = iqs % 32;
+
+    const float[16] centroids = float[](
+        -2.732590f, -2.069017f, -1.618046f, -1.256231f,
+        -0.942340f, -0.656759f, -0.388048f, -0.128395f,
+         0.128395f,  0.388048f,  0.656759f,  0.942340f,
+         1.256231f,  1.618046f,  2.069017f,  2.732590f
+    );
+
+    // Calculate each value separately
+    uint idx0 = base_idx;
+    float scale0 = (idx0 < 16) ? d0 : d1;
+    uint byte_idx0 = idx0 / 2;
+    uint nibble_pos0 = idx0 % 2;
+    uint index0 = 0;
+    if (byte_idx0 < 16) {
+        uint packed_byte0 = uint(data_a[a_offset + ib].qs[byte_idx0]);
+        index0 = (nibble_pos0 == 0) ? (packed_byte0 & 0xF) : ((packed_byte0 >> 4) & 0xF);
+    }
+    index0 = min(index0, 15u);
+    float val0 = centroids[index0] * scale0;
+
+    uint idx1 = base_idx + 1;
+    float scale1 = (idx1 < 16) ? d0 : d1;
+    uint byte_idx1 = idx1 / 2;
+    uint nibble_pos1 = idx1 % 2;
+    uint index1 = 0;
+    if (byte_idx1 < 16) {
+        uint packed_byte1 = uint(data_a[a_offset + ib].qs[byte_idx1]);
+        index1 = (nibble_pos1 == 0) ? (packed_byte1 & 0xF) : ((packed_byte1 >> 4) & 0xF);
+    }
+    index1 = min(index1, 15u);
+    float val1 = centroids[index1] * scale1;
+
+    uint idx2 = base_idx + 2;
+    float scale2 = (idx2 < 16) ? d0 : d1;
+    uint byte_idx2 = idx2 / 2;
+    uint nibble_pos2 = idx2 % 2;
+    uint index2 = 0;
+    if (byte_idx2 < 16) {
+        uint packed_byte2 = uint(data_a[a_offset + ib].qs[byte_idx2]);
+        index2 = (nibble_pos2 == 0) ? (packed_byte2 & 0xF) : ((packed_byte2 >> 4) & 0xF);
+    }
+    index2 = min(index2, 15u);
+    float val2 = centroids[index2] * scale2;
+
+    uint idx3 = base_idx + 3;
+    float scale3 = (idx3 < 16) ? d0 : d1;
+    uint byte_idx3 = idx3 / 2;
+    uint nibble_pos3 = idx3 % 2;
+    uint index3 = 0;
+    if (byte_idx3 < 16) {
+        uint packed_byte3 = uint(data_a[a_offset + ib].qs[byte_idx3]);
+        index3 = (nibble_pos3 == 0) ? (packed_byte3 & 0xF) : ((packed_byte3 >> 4) & 0xF);
+    }
+    index3 = min(index3, 15u);
+    float val3 = centroids[index3] * scale3;
+
+    return vec4(val0, val1, val2, val3);
+}
+
 vec2 get_dm(uint ib, uint a_offset) {
     return vec2(1, 0);
 }

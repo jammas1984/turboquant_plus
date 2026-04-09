@@ -1,0 +1,53 @@
+#version 450 core
+
+#include "types.glsl"
+#include "dequant_head.glsl"
+
+layout (local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) readonly restrict buffer A { block_tq4_1s data_a[]; };
+layout(set = 0, binding = 1) writeonly restrict buffer D { D_TYPE data_d[]; };
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+
+    if (i >= p.nel) {
+        return;
+    }
+
+    const uint ib = i / QUANT_K; // block id
+    const uint iqs = i % QUANT_K; // element within block
+
+    // For TQ4_1S: use proper access to block structure
+    const float d0 = float(data_a[ib].d0) * 0.000030517578125f; // divide by 2^15
+    const float d1 = float(data_a[ib].d1) * 0.000030517578125f; // divide by 2^15
+
+    // TQ4_1S: 4-bit quantization with WHT rotation and dual scales
+    // Use appropriate scale based on which half of the block this is in
+    float scale = (iqs < 16) ? d0 : d1;
+
+    // Extract 4-bit index from packed data (nibble packing)
+    const uint idx = iqs % 32;
+    const uint byte_idx = idx / 2; // 2 values per byte for 4-bit (nibble packing)
+    const uint nibble_pos = idx % 2; // Which half of the byte (0 = low nibble, 1 = high nibble)
+
+    uint index = 0;
+    if (byte_idx < 16) { // Ensure we don't exceed array bounds (block_tq4_1s.qs is size 16)
+        uint packed_byte = uint(data_a[ib].qs[byte_idx]);
+        index = (nibble_pos == 0) ? (packed_byte & 0xF) : ((packed_byte >> 4) & 0xF);
+    }
+
+    index = min(index, 15u); // Clamp to valid range for 4-bit values (0-15)
+
+    const float[16] centroids = float[](
+        -2.732590f, -2.069017f, -1.618046f, -1.256231f,
+        -0.942340f, -0.656759f, -0.388048f, -0.128395f,
+         0.128395f,  0.388048f,  0.656759f,  0.942340f,
+         1.256231f,  1.618046f,  2.069017f,  2.732590f
+    );
+
+    const float dequantized_value = centroids[index] * scale;
+
+    // Store the result
+    data_d[i] = D_TYPE(dequantized_value);
+}

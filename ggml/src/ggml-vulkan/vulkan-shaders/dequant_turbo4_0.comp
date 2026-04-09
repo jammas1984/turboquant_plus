@@ -1,0 +1,50 @@
+#version 450 core
+
+#include "types.glsl"
+#include "dequant_head.glsl"
+
+layout (local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) readonly restrict buffer A { block_turbo4_0_4bit data_a[]; };
+layout(set = 0, binding = 1) writeonly restrict buffer D { D_TYPE data_d[]; };
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+
+    if (i >= p.nel) {
+        return;
+    }
+
+    const uint ib = i / QUANT_K; // block id
+    const uint iqs = i % QUANT_K; // element within block
+
+    // For Turbo4_0: use proper access to block structure
+    const float norm = float(data_a[ib].norm) * 0.000030517578125f; // divide by 2^15
+
+    // TURBO4_0: 4-bit quantization with nibble packing
+    const uint idx = iqs % 128; // Assuming elements per block
+
+    // Extract 4-bit index from packed data (nibble packing)
+    const uint byte_idx = idx / 2; // 2 values per byte for 4-bit (nibble packing)
+    const uint nibble_pos = idx % 2; // Which half of the byte (0 = low nibble, 1 = high nibble)
+
+    uint index = 0;
+    if (byte_idx < 64) { // Ensure we don't exceed array bounds (block_turbo4_0_4bit.qs is size 64)
+        uint packed_byte = uint(data_a[ib].qs[byte_idx]);
+        index = (nibble_pos == 0) ? (packed_byte & 0xF) : ((packed_byte >> 4) & 0xF);
+    }
+
+    index = min(index, 15u); // Clamp to valid range for 4-bit values (0-15)
+
+    const float[16] centroids = float[](
+        -0.173926f, -0.117195f, -0.089527f, -0.068756f,
+        -0.051262f, -0.035597f, -0.020989f, -0.006938f,
+         0.006938f,  0.020989f,  0.035597f,  0.051262f,
+         0.068756f,  0.089527f,  0.117195f,  0.173926f
+    );
+
+    const float dequantized_value = centroids[index] * norm;
+
+    // Store the result
+    data_d[i] = D_TYPE(dequantized_value);
+}
